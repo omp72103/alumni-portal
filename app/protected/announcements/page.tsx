@@ -2,10 +2,23 @@
 
 import { useEffect, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  ChevronDown,
+  ChevronUp,
+  Calendar,
+  Clock,
+} from "lucide-react"
 
 interface Announcement {
   id: string
@@ -20,6 +33,9 @@ interface Announcement {
 export default function AnnouncementsPage() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState("")
+  const [filter, setFilter] = useState<string>("all")
+  const [expandedIds, setExpandedIds] = useState<string[]>([])
   const supabase = createClient()
 
   useEffect(() => {
@@ -27,160 +43,207 @@ export default function AnnouncementsPage() {
   }, [])
 
   const loadAnnouncements = async () => {
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) return
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
 
-      // Get all active announcements that haven't expired
-      const now = new Date().toISOString()
-      const { data, error } = await supabase
-        .from("announcements")
-        .select("*")
-        .eq("is_active", true)
-        .or(`expires_at.is.null,expires_at.gt.${now}`)
-        .order("created_at", { ascending: false })
+    const now = new Date().toISOString()
 
-      if (error) {
-        console.error("Error loading announcements:", error)
-        return
-      }
+    const { data } = await supabase
+      .from("announcements")
+      .select("*")
+      .eq("is_active", true)
+      .or(`expires_at.is.null,expires_at.gt.${now}`)
+      .order("created_at", { ascending: false })
 
-      setAnnouncements(data || [])
-    } catch (error) {
-      console.error("Error loading announcements:", error)
-    } finally {
-      setLoading(false)
-    }
+    setAnnouncements(data || [])
+    setLoading(false)
   }
 
-  const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case "urgent":
-        return "bg-red-100 text-red-700 border-red-200"
-      case "high":
-        return "bg-orange-100 text-orange-700 border-orange-200"
-      case "normal":
-        return "bg-blue-100 text-blue-700 border-blue-200"
-      case "low":
-        return "bg-gray-100 text-gray-700 border-gray-200"
-      default:
-        return "bg-blue-100 text-blue-700 border-blue-200"
-    }
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) =>
+      prev.includes(id)
+        ? prev.filter((i) => i !== id)
+        : [...prev, id]
+    )
   }
 
-  const getPriorityIcon = (priority: string) => {
+  const filtered = announcements.filter((a) => {
+    if (filter !== "all" && a.priority !== filter) return false
+
+    if (
+      search &&
+      !a.title.toLowerCase().includes(search.toLowerCase()) &&
+      !a.message.toLowerCase().includes(search.toLowerCase())
+    )
+      return false
+
+    const expired =
+      a.expires_at && new Date(a.expires_at) < new Date()
+
+    return !expired
+  })
+
+  const getPriorityBadge = (priority: string) => {
     switch (priority) {
       case "urgent":
-        return "🔴"
+        return "border border-black text-black"
       case "high":
-        return "🟠"
+        return "border border-gray-700 text-gray-800"
       case "normal":
-        return "🔵"
-      case "low":
-        return "⚪"
+        return "border border-gray-400 text-gray-700"
       default:
-        return "🔵"
+        return "border border-gray-300 text-gray-600"
     }
   }
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background">
-        <div className="text-center">
-          <div className="mb-4 h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto"></div>
-          <p className="text-muted-foreground font-medium">Loading announcements...</p>
-        </div>
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin h-8 w-8 border-2 border-black border-t-transparent rounded-full"></div>
       </div>
     )
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="mb-8">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-4xl font-bold text-foreground">Announcements</h1>
-            <p className="mt-2 text-lg text-muted-foreground">Stay updated with the latest news and updates</p>
-          </div>
-          <Link href="/protected/dashboard">
-            <Button variant="outline">← Back to Dashboard</Button>
-          </Link>
+    <div className="max-w-6xl mx-auto px-6 py-10">
+
+      {/* HEADER */}
+      <div className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+        <div>
+          <h1 className="text-4xl font-semibold tracking-tight">
+            Announcements
+          </h1>
+          <p className="text-gray-500 text-sm mt-1">
+            Official notices and updates from college
+          </p>
         </div>
+
+        <Link href="/protected/dashboard">
+          <Button variant="outline">
+            ← Dashboard
+          </Button>
+        </Link>
       </div>
 
-      {announcements.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <div className="mb-4 text-6xl">📢</div>
-            <h3 className="mb-2 text-xl font-semibold text-foreground">No Announcements</h3>
-            <p className="text-muted-foreground">There are no active announcements at the moment. Check back later!</p>
+      {/* SEARCH + FILTER */}
+      <div className="flex flex-col md:flex-row gap-4 mb-8">
+
+        <Input
+          placeholder="Search announcements..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="h-11"
+        />
+
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-11 border rounded-md px-3 text-sm"
+        >
+          <option value="all">All</option>
+          <option value="urgent">Urgent</option>
+          <option value="high">High</option>
+          <option value="normal">Normal</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
+
+      {/* EMPTY */}
+      {filtered.length === 0 && (
+        <Card className="text-center py-12">
+          <CardContent>
+            <p className="text-gray-500">
+              No announcements found
+            </p>
           </CardContent>
         </Card>
-      ) : (
-        <div className="space-y-6">
-          {announcements.map((announcement) => {
-            const isExpired = announcement.expires_at && new Date(announcement.expires_at) < new Date()
-            if (isExpired) return null
+      )}
 
-            return (
-              <Card
-                key={announcement.id}
-                className={`border-2 transition-shadow hover:shadow-lg ${getPriorityColor(announcement.priority)}`}
-              >
-                <CardHeader>
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start gap-3 flex-1">
-                      <span className="text-2xl mt-1">{getPriorityIcon(announcement.priority)}</span>
-                      <div className="flex-1">
-                        <CardTitle className="text-2xl mb-2 text-foreground">{announcement.title}</CardTitle>
-                        <CardDescription className="text-muted-foreground font-medium">
-                          {new Date(announcement.created_at).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                          {announcement.expires_at && (
-                            <span className="ml-4">
-                              • Expires:{" "}
-                              {new Date(announcement.expires_at).toLocaleDateString("en-US", {
-                                year: "numeric",
-                                month: "long",
-                                day: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          )}
-                        </CardDescription>
-                      </div>
-                    </div>
-                    <Badge className={`${getPriorityColor(announcement.priority)} border`}>
-                      {announcement.priority.toUpperCase()}
-                    </Badge>
+      {/* LIST */}
+      <div className="space-y-5">
+
+        {filtered.map((a) => {
+          const expanded = expandedIds.includes(a.id)
+
+          return (
+            <Card
+              key={a.id}
+              className="border hover:shadow-md transition cursor-pointer"
+              onClick={() => toggleExpand(a.id)}
+            >
+              <CardHeader>
+
+                <div className="flex justify-between items-start gap-4">
+
+                  {/* LEFT */}
+                  <div className="flex-1">
+
+                    <CardTitle className="text-xl font-semibold">
+                      {a.title}
+                    </CardTitle>
+
+                    <CardDescription className="flex items-center gap-4 mt-2 text-xs">
+
+                      <span className="flex items-center gap-1">
+                        <Calendar size={14} />
+                        {new Date(a.created_at).toLocaleDateString()}
+                      </span>
+
+                      <span className="flex items-center gap-1">
+                        <Clock size={14} />
+                        {new Date(a.created_at).toLocaleTimeString()}
+                      </span>
+
+                    </CardDescription>
+
                   </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="prose max-w-none">
-                    <p className="text-foreground/90 text-lg leading-relaxed whitespace-pre-wrap">{announcement.message}</p>
+
+                  {/* RIGHT */}
+                  <div className="flex items-center gap-3">
+
+                    <Badge className={getPriorityBadge(a.priority)}>
+                      {a.priority.toUpperCase()}
+                    </Badge>
+
+                    {expanded ? (
+                      <ChevronUp size={18} />
+                    ) : (
+                      <ChevronDown size={18} />
+                    )}
+
+                  </div>
+
+                </div>
+
+              </CardHeader>
+
+              {expanded && (
+                <CardContent className="pt-0">
+                  <div className="border-t pt-4">
+                    <p className="text-sm leading-relaxed text-gray-700 whitespace-pre-wrap">
+                      {a.message}
+                    </p>
+
+                    {a.expires_at && (
+                      <p className="text-xs text-gray-400 mt-3">
+                        Expires: {new Date(a.expires_at).toLocaleString()}
+                      </p>
+                    )}
                   </div>
                 </CardContent>
-              </Card>
-            )
-          })}
-        </div>
-      )}
+              )}
 
-      {/* Show count */}
-      {announcements.length > 0 && (
-        <div className="mt-8 text-center text-sm text-muted-foreground font-medium">
-          Showing {announcements.length} active announcement{announcements.length !== 1 ? "s" : ""}
-        </div>
-      )}
+            </Card>
+          )
+        })}
+
+      </div>
+
+      {/* FOOTER COUNT */}
+      <div className="mt-8 text-center text-xs text-gray-400">
+        Showing {filtered.length} announcements
+      </div>
+
     </div>
   )
 }
-
